@@ -2193,6 +2193,9 @@ function calcBrushRectCoordinates(x, y, size = brush.size) {
         ymax: Math.max(-1, Math.min(y + size - 1, gridHeight - 1))
     };
 };
+function canEditGrid() {
+    return (sandboxMode || PixSimAPI.inGame || inResetState) && (!PixSimAPI.inGame || !PixSimAPI.spectating);
+};
 function updateBrush() {
     const inventory = PixSimAPI.inGame ? (PixSimAPI.team ? teamPixelAmounts[1] : teamPixelAmounts[0]) : pixelAmounts;
     const placeable = PixSimAPI.inGame ? (pxteam ? teamPlaceableGrids[1] : teamPlaceableGrids[0]) : placeableGrid;
@@ -2211,51 +2214,53 @@ function updateBrush() {
             }
         } else if (brush.mouseButton != -1) {
             brush.lineMode = false;
-            if (brush.isSelection && selection.grid[0] !== undefined && (!PixSimAPI.inGame || !PixSimAPI.spectating)) {
-                let offsetX = Math.ceil(mXGrid - selection.grid[0].length / 2);
-                let offsetY = Math.ceil(mYGrid - selection.grid.length / 2);
-                let modifiedPixelCounts = [];
-                let changed = false;
-                for (let y = 0; y < selection.grid.length; y++) {
-                    if (y + offsetY >= 0 && y + offsetY < gridHeight) for (let x = 0; x < selection.grid[y].length; x++) {
-                        if (x + offsetX >= 0 && x + offsetX < gridWidth) {
-                            if (sandboxMode || (placeable[y + offsetY][x + offsetX] && grid[y + offsetY][x + offsetX] != pixNum.DELETER)) {
-                                if (!sandboxMode) {
-                                    let pid = pixelData(selection.grid[y][x]).id;
-                                    if (inventory[pid] <= 0) continue;
-                                    modifiedPixelCounts[grid[y + offsetY][x + offsetX]] = true;
-                                    inventory[pixelAt(x + offsetX, y + offsetY).id]++;
-                                    modifiedPixelCounts[selection.grid[y][x]] = true;
-                                    inventory[pid]--;
+            if (brush.isSelection && selection.grid[0] !== undefined) {
+                if (canEditGrid()) {
+                    let offsetX = Math.ceil(mXGrid - selection.grid[0].length / 2);
+                    let offsetY = Math.ceil(mYGrid - selection.grid.length / 2);
+                    let modifiedPixelCounts = [];
+                    let changed = false;
+                    for (let y = 0; y < selection.grid.length; y++) {
+                        if (y + offsetY >= 0 && y + offsetY < gridHeight) for (let x = 0; x < selection.grid[y].length; x++) {
+                            if (x + offsetX >= 0 && x + offsetX < gridWidth) {
+                                if (sandboxMode || (placeable[y + offsetY][x + offsetX] && grid[y + offsetY][x + offsetX] != pixNum.DELETER)) {
+                                    if (!sandboxMode) {
+                                        let pid = pixelData(selection.grid[y][x]).id;
+                                        if (inventory[pid] <= 0) continue;
+                                        modifiedPixelCounts[grid[y + offsetY][x + offsetX]] = true;
+                                        inventory[pixelAt(x + offsetX, y + offsetY).id]++;
+                                        modifiedPixelCounts[selection.grid[y][x]] = true;
+                                        inventory[pid]--;
+                                    }
+                                    changed = changed || grid[y + offsetY][x + offsetX] != selection.grid[y][x];
+                                    grid[y + offsetY][x + offsetX] = selection.grid[y][x];
+                                    if (musicGrid[y + offsetY][x + offsetX]) {
+                                        musicPixel(musicGrid[y + offsetY][x + offsetX], false);
+                                        musicGrid[y + offsetY][x + offsetX] = 0;
+                                    }
+                                    if (selection.grid[y][x] >= pixNum.MUSIC_1 && selection.grid[y][x] <= pixNum.MUSIC_88) musicGrid[y + offsetY][x + offsetX] = 0;
                                 }
-                                changed = changed || grid[y + offsetY][x + offsetX] != selection.grid[y][x];
-                                grid[y + offsetY][x + offsetX] = selection.grid[y][x];
-                                if (musicGrid[y + offsetY][x + offsetX]) {
-                                    musicPixel(musicGrid[y + offsetY][x + offsetX], false);
-                                    musicGrid[y + offsetY][x + offsetX] = 0;
-                                }
-                                if (selection.grid[y][x] >= pixNum.MUSIC_1 && selection.grid[y][x] <= pixNum.MUSIC_88) musicGrid[y + offsetY][x + offsetX] = 0;
                             }
                         }
                     }
-                }
-                for (let pixelType in modifiedPixelCounts) {
-                    if (pixelType != pixNum.AIR) updatePixelAmount(numPixels[pixelType].id, inventory);
-                }
-                if (!sandboxMode && !PixSimAPI.inGame) {
-                    saveCode = generateSaveCode();
-                    window.localStorage.setItem(`challenge-${currentPuzzle.id}`, LZString.compressToBase64(JSON.stringify({
-                        code: saveCode,
-                        pixels: getPixelAmounts(),
-                        completed: currentPuzzle.completed
-                    })));
-                    saveCodeText.value = saveCode;
-                }
-                if (inResetState && changed && sandboxMode) {
-                    let code = generateSaveCode();
-                    quicksave = code;
-                    quickloadButton.disabled = false;
-                    undoStates.push(code);
+                    for (let pixelType in modifiedPixelCounts) {
+                        if (pixelType != pixNum.AIR) updatePixelAmount(numPixels[pixelType].id, inventory);
+                    }
+                    if (!sandboxMode && !PixSimAPI.inGame) {
+                        saveCode = generateSaveCode();
+                        window.localStorage.setItem(`challenge-${currentPuzzle.id}`, LZString.compressToBase64(JSON.stringify({
+                            code: saveCode,
+                            pixels: getPixelAmounts(),
+                            completed: currentPuzzle.completed
+                        })));
+                        saveCodeText.value = saveCode;
+                    }
+                    if (inResetState && changed && sandboxMode) {
+                        let code = generateSaveCode();
+                        quicksave = code;
+                        quickloadButton.disabled = false;
+                        undoStates.push(code);
+                    }
                 }
             } else if (brush.mouseButton == 1) {
                 if (holdingControl) {
@@ -2306,7 +2311,7 @@ function brushActionLine(x1, y1, x2, y2, size, cb) {
     }
 };
 function clickLine(x1, y1, x2, y2, remove, placePixel = brush.pixel, size = brush.size, pxteam = PixSimAPI.team) {
-    if ((!sandboxMode && !PixSimAPI.inGame && !inResetState) || (PixSimAPI.inGame && PixSimAPI.spectating)) return;
+    if (!canEditGrid()) return;
     const inventory = PixSimAPI.inGame ? (pxteam ? teamPixelAmounts[1] : teamPixelAmounts[0]) : pixelAmounts;
     const placeable = PixSimAPI.inGame ? (pxteam ? teamPlaceableGrids[1] : teamPlaceableGrids[0]) : placeableGrid;
     let modifiedPixelCounts = [];
@@ -2926,7 +2931,7 @@ window.addEventListener('DOMContentLoaded', (e) => {
                 if (pixType && pixType.rotation !== undefined && pixType.rotation % 2 == 1) pixelSelectors[numPixels[pixType.numId - pixType.rotation + ((pixType.rotation + 2) % rotations)].id].box.click();
             }
         } else if (key == 'x' && e.ctrlKey) {
-            if (selection.show && (!PixSimAPI.inGame || !PixSimAPI.spectating)) {
+            if (selection.show && canEditGrid()) {
                 const inventory = PixSimAPI.inGame ? (PixSimAPI.team ? teamPixelAmounts[1] : teamPixelAmounts[0]) : pixelAmounts;
                 selection.grid = [];
                 let xmin = Math.min(selection.x1, selection.x2);
@@ -2965,7 +2970,7 @@ window.addEventListener('DOMContentLoaded', (e) => {
                 writeClipboard();
             }
         } else if (key == 'backspace') {
-            if (selection.show && (!PixSimAPI.inGame || !PixSimAPI.spectating)) {
+            if (selection.show && canEditGrid()) {
                 const inventory = PixSimAPI.inGame ? (PixSimAPI.team ? teamPixelAmounts[1] : teamPixelAmounts[0]) : pixelAmounts;
                 let xmin = Math.min(selection.x1, selection.x2);
                 let xmax = Math.max(selection.x1, selection.x2);
@@ -3013,7 +3018,7 @@ window.addEventListener('DOMContentLoaded', (e) => {
                 writeClipboard();
             }
         } else if (key == 'v' && e.ctrlKey) {
-            if (window.localStorage.getItem('clipboard') !== null) {
+            if (canEditGrid() && window.localStorage.getItem('clipboard') !== null) {
                 selection.grid = JSON.parse(LZString.decompressFromBase64(window.localStorage.getItem('clipboard')));
                 brush.isSelection = true;
             }
